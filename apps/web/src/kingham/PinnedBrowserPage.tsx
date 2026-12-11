@@ -45,6 +45,7 @@ export function PinnedBrowserPage() {
   const webviewRef = useRef<PinnedWebview | null>(null);
   // Sign-in emails open in the system browser, so a copied link can be loaded here instead.
   const [linkInputOpen, setLinkInputOpen] = useState(false);
+  const [onSignInPage, setOnSignInPage] = useState(false);
 
   const loadLink = (text: string) => {
     const url = parseWebUrl(text);
@@ -123,7 +124,29 @@ export function PinnedBrowserPage() {
         </WorkspacePageHeader>
         <div className="relative min-h-0 flex-1">
           {isElectron && environmentId ? (
-            <PinnedWebviewElement environmentId={environmentId} webviewRef={webviewRef} />
+            <div className="flex h-full flex-col">
+              {onSignInPage ? (
+                <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground">
+                  <span className="min-w-0 flex-1">
+                    <T>
+                      Sign-in emails open in your usual browser. Right-click Sign in in the email,
+                      copy the link, then paste it here.
+                    </T>
+                  </span>
+                  <Button size="xs" variant="outline" onClick={() => void pasteLink()}>
+                    <ClipboardPasteIcon />
+                    <T>Paste sign-in link</T>
+                  </Button>
+                </div>
+              ) : null}
+              <div className="relative min-h-0 flex-1">
+                <PinnedWebviewElement
+                  environmentId={environmentId}
+                  webviewRef={webviewRef}
+                  onNavigate={(url) => setOnSignInPage(/\/login\/?$/.test(new URL(url).pathname))}
+                />
+              </div>
+            </div>
           ) : (
             <div className="flex h-full items-center justify-center p-6 text-sm text-muted-foreground">
               <Button variant="outline" onClick={openExternally}>
@@ -141,9 +164,11 @@ export function PinnedBrowserPage() {
 function PinnedWebviewElement({
   environmentId,
   webviewRef,
+  onNavigate,
 }: {
   environmentId: EnvironmentId;
   webviewRef: React.RefObject<PinnedWebview | null>;
+  onNavigate: (url: string) => void;
 }) {
   // The desktop app only lets a webview attach with one of its own browser partitions,
   // so this borrows the default browser profile: sign-ins persist with the built-in browser's.
@@ -153,6 +178,14 @@ function PinnedWebviewElement({
     <webview
       ref={(node) => {
         webviewRef.current = node as unknown as PinnedWebview | null;
+        if (!node) return;
+        const navigated = (event: Event) => onNavigate((event as Event & { url: string }).url);
+        node.addEventListener("did-navigate", navigated);
+        node.addEventListener("did-navigate-in-page", navigated);
+        return () => {
+          node.removeEventListener("did-navigate", navigated);
+          node.removeEventListener("did-navigate-in-page", navigated);
+        };
       }}
       src={PINNED_LINK.url}
       partition={config.partition}
